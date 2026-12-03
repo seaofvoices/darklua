@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use super::LuaRequireMode;
 use crate::{utils, DarkluaError, Resources};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct LuaPathLocator<'a, 'resources> {
     lua_require_mode: &'a LuaRequireMode,
     resources: &'resources Resources,
