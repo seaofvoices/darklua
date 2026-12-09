@@ -787,6 +787,199 @@ mod luaurc {
             "local value = require(script.Parent.Parent:FindFirstChild('src'):FindFirstChild('value-2'))",
         );
     }
+
+    #[test]
+    fn convert_alias_inherited_from_parent_luaurc() {
+        let resources = memory_resources!(
+            "src/types.lua" => "return nil",
+            "src/content/def.lua" => "return nil",
+            "src/content/input.lua" => "local types = require('@types')\nlocal def = require('@def')",
+
+            ".luaurc" => r#"{ "aliases": { "types": "./src/types.lua" } }"#,
+            "src/content/.luaurc" => r#"{ "aliases": { "def": "./def.lua" } }"#,
+            ".darklua.json" => CONVERT_PATH_TO_ROBLOX_DEFAULT_CONFIG,
+        );
+        expect_file_process(
+            &resources,
+            "src/content/input.lua",
+            "local types = require(script.Parent.Parent:FindFirstChild('types'))\nlocal def = require(script.Parent:FindFirstChild('def'))",
+        );
+    }
+
+    #[test]
+    fn convert_alias_inherited_through_multiple_luaurc_levels() {
+        let resources = memory_resources!(
+            "src/types.lua" => "return nil",
+            "src/util.lua" => "return nil",
+            "src/a/b/input.lua" => "local types = require('@types')\nlocal util = require('@util')",
+
+            ".luaurc" => r#"{ "aliases": { "types": "./src/types.lua" } }"#,
+            "src/a/.luaurc" => r#"{ "aliases": { "util": "../util.lua" } }"#,
+            "src/a/b/.luaurc" => r#"{ "aliases": {} }"#,
+            ".darklua.json" => CONVERT_PATH_TO_ROBLOX_DEFAULT_CONFIG,
+        );
+        expect_file_process(
+            &resources,
+            "src/a/b/input.lua",
+            "local types = require(script.Parent.Parent.Parent:FindFirstChild('types'))\nlocal util = require(script.Parent.Parent.Parent:FindFirstChild('util'))",
+        );
+    }
+
+    #[test]
+    fn convert_alias_overridden_by_closest_luaurc_keeps_other_parent_aliases() {
+        let resources = memory_resources!(
+            "src/types.lua" => "return nil",
+            "src/def-default.lua" => "return nil",
+            "src/content/def.lua" => "return nil",
+            "src/content/input.lua" => "local types = require('@types')\nlocal def = require('@def')",
+
+            ".luaurc" => r#"{ "aliases": { "types": "./src/types.lua", "def": "./src/def-default.lua" } }"#,
+            "src/content/.luaurc" => r#"{ "aliases": { "def": "./def.lua" } }"#,
+            ".darklua.json" => CONVERT_PATH_TO_ROBLOX_DEFAULT_CONFIG,
+        );
+        expect_file_process(
+            &resources,
+            "src/content/input.lua",
+            "local types = require(script.Parent.Parent:FindFirstChild('types'))\nlocal def = require(script.Parent:FindFirstChild('def'))",
+        );
+    }
+
+    mod alias_chains {
+        use super::*;
+
+        fn expect_file_process_error(resources: &Resources, file_name: &str, expect_error: &str) {
+            let errors = darklua_core::process(resources, Options::new(file_name))
+                .unwrap()
+                .result()
+                .unwrap_err();
+
+            let errors: Vec<_> = errors.into_iter().map(|err| err.to_string()).collect();
+
+            assert!(
+                errors.iter().any(|err| err.contains(expect_error)),
+                "expected an error containing `{}`, got: {:#?}",
+                expect_error,
+                errors
+            );
+        }
+
+        #[test]
+        fn convert_alias_bound_to_alias_in_same_luaurc() {
+            let resources = memory_resources!(
+                "src/lib/value.lua" => "return nil",
+                "input.lua" => "local value = require('@lib/value')",
+
+                ".luaurc" => r#"{ "aliases": { "src": "./src", "lib": "@src/lib" } }"#,
+                ".darklua.json" => CONVERT_PATH_TO_ROBLOX_DEFAULT_CONFIG,
+            );
+            expect_file_process(
+                &resources,
+                "input.lua",
+                "local value = require(script.Parent:FindFirstChild('src'):FindFirstChild('lib'):FindFirstChild('value'))",
+            );
+        }
+
+        #[test]
+        fn convert_alias_bound_to_alias_without_sub_path() {
+            let resources = memory_resources!(
+                "src/value.lua" => "return nil",
+                "input.lua" => "local value = require('@root/value')",
+
+                ".luaurc" => r#"{ "aliases": { "src": "./src", "root": "@src" } }"#,
+                ".darklua.json" => CONVERT_PATH_TO_ROBLOX_DEFAULT_CONFIG,
+            );
+            expect_file_process(
+                &resources,
+                "input.lua",
+                "local value = require(script.Parent:FindFirstChild('src'):FindFirstChild('value'))",
+            );
+        }
+
+        #[test]
+        fn convert_alias_chain_with_multiple_steps() {
+            let resources = memory_resources!(
+                "src/server/modules/core/types.lua" => "return nil",
+                "src/server/input.lua" => "local types = require('@core/types')",
+
+                "src/server/.luaurc" => r#"{ "aliases": { "server": ".", "modules": "@server/modules", "core": "@modules/core" } }"#,
+                ".darklua.json" => CONVERT_PATH_TO_ROBLOX_DEFAULT_CONFIG,
+            );
+            expect_file_process(
+                &resources,
+                "src/server/input.lua",
+                "local types = require(script.Parent:FindFirstChild('modules'):FindFirstChild('core'):FindFirstChild('types'))",
+            );
+        }
+
+        #[test]
+        fn convert_alias_bound_to_alias_from_parent_luaurc() {
+            let resources = memory_resources!(
+                "src/lib/value.lua" => "return nil",
+                "src/content/input.lua" => "local value = require('@lib/value')",
+
+                ".luaurc" => r#"{ "aliases": { "src": "./src" } }"#,
+                "src/content/.luaurc" => r#"{ "aliases": { "lib": "@src/lib" } }"#,
+                ".darklua.json" => CONVERT_PATH_TO_ROBLOX_DEFAULT_CONFIG,
+            );
+            expect_file_process(
+                &resources,
+                "src/content/input.lua",
+                "local value = require(script.Parent.Parent:FindFirstChild('lib'):FindFirstChild('value'))",
+            );
+        }
+
+        #[test]
+        fn convert_alias_chain_resolved_from_defining_luaurc() {
+            // `@modules` is defined in the root configuration file, so its
+            // reference to `@server` must not use the override from `src/other`
+            let resources = memory_resources!(
+                "server/modules/value.lua" => "return nil",
+                "src/other/input.lua" => "local value = require('@modules/value')",
+
+                ".luaurc" => r#"{ "aliases": { "server": "./server", "modules": "@server/modules" } }"#,
+                "src/other/.luaurc" => r#"{ "aliases": { "server": "./elsewhere" } }"#,
+                ".darklua.json" => CONVERT_PATH_TO_ROBLOX_DEFAULT_CONFIG,
+            );
+            expect_file_process(
+                &resources,
+                "src/other/input.lua",
+                "local value = require(script.Parent.Parent.Parent:FindFirstChild('server'):FindFirstChild('modules'):FindFirstChild('value'))",
+            );
+        }
+
+        #[test]
+        fn error_on_cyclic_alias_chain() {
+            let resources = memory_resources!(
+                "input.lua" => "local value = require('@a/value')",
+
+                ".luaurc" => r#"{ "aliases": { "a": "@b/x", "b": "@a/y" } }"#,
+                ".darklua.json" => CONVERT_PATH_TO_ROBLOX_DEFAULT_CONFIG,
+            );
+            expect_file_process_error(&resources, "input.lua", "cyclic alias definition");
+        }
+
+        #[test]
+        fn error_on_self_referencing_alias() {
+            let resources = memory_resources!(
+                "input.lua" => "local value = require('@a/value')",
+
+                ".luaurc" => r#"{ "aliases": { "a": "@a/sub" } }"#,
+                ".darklua.json" => CONVERT_PATH_TO_ROBLOX_DEFAULT_CONFIG,
+            );
+            expect_file_process_error(&resources, "input.lua", "cyclic alias definition");
+        }
+
+        #[test]
+        fn error_on_alias_bound_to_unknown_alias() {
+            let resources = memory_resources!(
+                "input.lua" => "local value = require('@lib/value')",
+
+                ".luaurc" => r#"{ "aliases": { "lib": "@missing/lib" } }"#,
+                ".darklua.json" => CONVERT_PATH_TO_ROBLOX_DEFAULT_CONFIG,
+            );
+            expect_file_process_error(&resources, "input.lua", "unknown alias `@missing`");
+        }
+    }
 }
 
 mod sourcemap {

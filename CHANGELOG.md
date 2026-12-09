@@ -1,5 +1,6 @@
 # Changelog
 
+* inherit aliases from `.luaurc` files in parent directories to match the Luau spec ([#259](https://github.com/seaofvoices/darklua/issues/259))
 * use the closest `.luaurc` configuration to each file when bundling code ([#339](https://github.com/seaofvoices/darklua/pull/339))
 
 ## 0.19.0
