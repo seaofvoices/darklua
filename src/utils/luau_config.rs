@@ -21,10 +21,12 @@ fn find_luau_configuration_private(
     resources: &Resources,
 ) -> Result<Option<LuauConfiguration>, DarkluaError> {
     log::debug!(
-        "find closest {} for '{}'",
+        "find {} files for '{}'",
         LUAU_RC_FILE_NAME,
         luau_file.display()
     );
+
+    let mut configs = Vec::new();
 
     for ancestor in luau_file.ancestors() {
         let config_path = ancestor.join(LUAU_RC_FILE_NAME);
@@ -36,29 +38,121 @@ fn find_luau_configuration_private(
                 config_path.display()
             );
 
-            return serde_json::from_str(&config)
-                .map(|mut config: LuauConfiguration| {
-                    log::debug!("found luau configuration at '{}'", config_path.display());
+            let config: LuauConfiguration = serde_json::from_str(&config)?;
+            log::debug!("found luau configuration at '{}'", config_path.display());
 
-                    config.aliases = config
-                        .aliases
-                        .into_iter()
-                        .map(|(mut key, value)| {
-                            key.insert(0, '@');
-                            (key, normalize_path(ancestor.join(value)))
-                        })
-                        .inspect(|(key, value)| {
-                            log::trace!(" ⨽ parsed alias `{}` (`{}`)", key, value.display())
-                        })
-                        .collect();
-
-                    Some(config)
-                })
-                .map_err(Into::into);
+            configs.push((ancestor, config_path, config));
         }
     }
 
-    Ok(None)
+    if configs.is_empty() {
+        return Ok(None);
+    }
+
+    let mut aliases = HashMap::new();
+
+    for (directory, config_path, config) in configs.into_iter().rev() {
+        let raw_aliases: HashMap<String, PathBuf> = config
+            .aliases
+            .into_iter()
+            .map(|(mut key, value)| {
+                key.insert(0, '@');
+                (key, value)
+            })
+            .collect();
+
+        let mut resolver = AliasResolver {
+            directory,
+            config_path: &config_path,
+            raw_aliases: &raw_aliases,
+            parent_aliases: &aliases,
+            resolved: HashMap::new(),
+            resolving: Vec::new(),
+        };
+
+        for name in raw_aliases.keys() {
+            resolver.resolve(name)?;
+        }
+
+        let resolved = resolver.resolved;
+
+        for (key, value) in resolved.iter() {
+            log::trace!(" ⨽ parsed alias `{}` (`{}`)", key, value.display());
+        }
+
+        aliases.extend(resolved);
+    }
+
+    Ok(Some(LuauConfiguration { aliases }))
+}
+
+fn split_alias_path(path: &Path) -> Option<(String, PathBuf)> {
+    let mut components = path.components();
+    let first = components.next()?.as_os_str().to_str()?;
+
+    if first.starts_with('@') {
+        Some((first.to_owned(), components.as_path().to_path_buf()))
+    } else {
+        None
+    }
+}
+
+struct AliasResolver<'a> {
+    directory: &'a Path,
+    config_path: &'a Path,
+    raw_aliases: &'a HashMap<String, PathBuf>,
+    parent_aliases: &'a HashMap<String, PathBuf>,
+    resolved: HashMap<String, PathBuf>,
+    resolving: Vec<String>,
+}
+
+impl AliasResolver<'_> {
+    fn resolve(&mut self, name: &str) -> Result<Option<PathBuf>, DarkluaError> {
+        if let Some(path) = self.resolved.get(name) {
+            return Ok(Some(path.clone()));
+        }
+
+        let Some(raw_value) = self.raw_aliases.get(name) else {
+            return Ok(self.parent_aliases.get(name).cloned());
+        };
+
+        if self.resolving.iter().any(|alias| alias == name) {
+            let mut chain = self.resolving.clone();
+            chain.push(name.to_owned());
+            return Err(DarkluaError::custom(format!(
+                "cyclic alias definition in `{}`: {}",
+                self.config_path.display(),
+                chain
+                    .iter()
+                    .map(|alias| format!("`{}`", alias))
+                    .collect::<Vec<_>>()
+                    .join(" -> ")
+            )));
+        }
+
+        let path = if let Some((target, rest)) = split_alias_path(raw_value) {
+            self.resolving.push(name.to_owned());
+            let target_path = self.resolve(&target)?;
+            self.resolving.pop();
+
+            let target_path = target_path.ok_or_else(|| {
+                DarkluaError::custom(format!(
+                    "unknown alias `{}` used by alias `{}` in `{}`",
+                    target,
+                    name,
+                    self.config_path.display()
+                ))
+            })?;
+
+            normalize_path(target_path.join(rest))
+        } else {
+            normalize_path(self.directory.join(raw_value))
+        };
+
+        self.resolved.insert(name.to_owned(), path.clone());
+
+        Ok(Some(path))
+    }
 }
 
 thread_local! {
