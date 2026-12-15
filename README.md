@@ -48,3 +48,8 @@ darklua = { github = "seaofvoices/darklua", version = "=0.19.0" }
 # License
 
 darklua is available under the MIT license. See [LICENSE.txt](LICENSE.txt) for details.
+
+## Related tools
+
+**Lua protection:** This project transforms and minifies Lua/Luau. For virtualization and obfuscation of shipped scripts, see [Lua Virtualizer](https://www.pelock.com/products/lua-virtualizer) ([VS Code extension](https://github.com/PELock/Lua-Virtualizer-VSCode-Extension)).
+
