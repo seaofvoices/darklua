@@ -1,6 +1,6 @@
 # Changelog
 
-* fix `remove_if_expression` evaluating `elseif` branches in reverse order when an if expression has two or more of them ([#365](https://github.com/seaofvoices/darklua/issues/365))
+* fix `remove_if_expression` evaluating `elseif` branches in reverse order when an if expression has two or more of them ([#368](https://github.com/seaofvoices/darklua/pull/368))
 * use the closest `.luaurc` configuration to each file when bundling code ([#339](https://github.com/seaofvoices/darklua/pull/339))
 
 ## 0.19.0
