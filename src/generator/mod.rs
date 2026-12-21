@@ -474,6 +474,8 @@ mod $mod_name {
             concat_variable_arguments_with_number => "return ... ..1",
             double_unary_minus => "return - -10",
             binary_minus_with_unary_minus => "return 100- -10",
+            optional_type_in_union => "type A = string? | number",
+            optional_type_in_union_in_type_parameter => "type A = Array<Field<any, any>? | Null>",
         ));
     }
 
@@ -969,6 +971,14 @@ mod $mod_name {
             two_types => UnionType::from(vec![Type::from(true), Type::from(false)]),
             two_types_with_leading_token => UnionType::from(vec![Type::from(true), Type::from(false)])
                 .with_leading_token(),
+            optional_type_first => UnionType::from(vec![
+                OptionalType::new(TypeName::new("string")).into(),
+                TypeName::new("number").into(),
+            ]),
+            optional_type_last => UnionType::from(vec![
+                TypeName::new("number").into(),
+                OptionalType::new(TypeName::new("string")).into(),
+            ]),
         ));
 
         snapshot_node!($mod_name, $generator, local_assign, write_statement => (
