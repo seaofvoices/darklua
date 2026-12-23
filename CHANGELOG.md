@@ -1,5 +1,6 @@
 # Changelog
 
+* export the `LuauRequireMode` struct when using the darklua library, so `BundleRequireMode::Luau` can be constructed programmatically like `BundleRequireMode::Path`
 * use the closest `.luaurc` configuration to each file when bundling code ([#339](https://github.com/seaofvoices/darklua/pull/339))
 
 ## 0.19.0
