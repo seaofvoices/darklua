@@ -905,3 +905,27 @@ data:
         }
     }
 }
+
+#[test]
+fn luau_require_mode_is_constructible_from_public_api() {
+    use darklua_core::rules::bundle::BundleRequireMode;
+    use darklua_core::rules::LuauRequireMode;
+    use darklua_core::{BundleConfiguration, Configuration};
+
+    // The exact construction from issue #359: this failed to compile when
+    // `LuauRequireMode` was only reachable through the crate-private
+    // `rules::require` module.
+    let _configuration = Configuration::empty().with_bundle_configuration(
+        BundleConfiguration::new(BundleRequireMode::Luau(LuauRequireMode::default())),
+    );
+
+    // `From<LuauRequireMode>` mirrors `From<PathRequireMode>`, so the mode
+    // can also be passed directly.
+    let _configuration = Configuration::empty()
+        .with_bundle_configuration(BundleConfiguration::new(LuauRequireMode::default()));
+
+    assert_eq!(
+        BundleRequireMode::from(LuauRequireMode::default()),
+        BundleRequireMode::Luau(LuauRequireMode::default())
+    );
+}
