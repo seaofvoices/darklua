@@ -107,7 +107,7 @@ impl UnionType {
     pub fn intermediate_needs_parentheses(r#type: &Type) -> bool {
         matches!(
             r#type,
-            Type::Optional(_) | Type::Intersection(_) | Type::Function(_) | Type::Union(_)
+            Type::Intersection(_) | Type::Function(_) | Type::Union(_)
         )
     }
 

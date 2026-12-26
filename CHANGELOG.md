@@ -1,5 +1,6 @@
 # Changelog
 
+* fix generated code for optional types inside union types (e.g. `Array<string? | number>`), which were wrapped in parentheses and became invalid inside type parameters ([#367](https://github.com/seaofvoices/darklua/pull/367))
 * use the closest `.luaurc` configuration to each file when bundling code ([#339](https://github.com/seaofvoices/darklua/pull/339))
 
 ## 0.19.0
