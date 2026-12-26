@@ -65,7 +65,10 @@ impl Processor {
 impl NodeProcessor for Processor {
     fn process_expression(&mut self, expression: &mut Expression) {
         if let Expression::If(if_expression) = expression {
-            let else_result = if_expression.iter_branches().fold(
+            // fold from the last branch so that the first `elseif` ends up outermost
+            // and the conditions are still evaluated in their original order
+            let branches: Vec<_> = if_expression.iter_branches().collect();
+            let else_result = branches.into_iter().rev().fold(
                 if_expression.get_else_result().clone(),
                 |else_result, branch| {
                     self.convert_if_branch(
