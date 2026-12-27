@@ -1,12 +1,25 @@
+use std::{collections::HashSet, ptr};
+
 use crate::nodes::*;
 use crate::process::processors::FindUsage;
-use crate::process::{DefaultVisitor, Evaluator, NodeProcessor, NodeVisitor, ScopeVisitor};
+use crate::process::{DefaultVisitor, Evaluator, NodeProcessor, NodeVisitor};
 use crate::rules::{
     Context, FlawlessRule, RuleConfiguration, RuleConfigurationError, RuleMetadata, RuleProperties,
 };
 use crate::utils::expressions_as_statement;
 
 use super::verify_no_rule_properties;
+
+#[derive(Default)]
+struct UnusedFunctionWrites(HashSet<*const FunctionStatement>);
+
+impl NodeProcessor for UnusedFunctionWrites {
+    fn process_block(&mut self, block: &mut Block) {
+        block.filter_statements(|statement| {
+            !matches!(statement, Statement::Function(function) if self.0.contains(&ptr::from_ref(function.as_ref())))
+        });
+    }
+}
 
 #[derive(Default)]
 struct RemoveUnusedVariableProcessor {
@@ -21,7 +34,7 @@ impl RemoveUnusedVariableProcessor {
 }
 
 impl NodeProcessor for RemoveUnusedVariableProcessor {
-    fn process_scope(&mut self, block: &mut Block, extra: Option<&mut Expression>) {
+    fn process_scope(&mut self, block: &mut Block, mut extra: Option<&mut Expression>) {
         let length = block.statements_len();
 
         let assignments = block
@@ -46,22 +59,7 @@ impl NodeProcessor for RemoveUnusedVariableProcessor {
             })
             .collect::<Vec<_>>();
 
-        let usages_in_extra = if let Some(expression) = extra {
-            let mut found_identifiers = Vec::new();
-            for (_, identifiers) in assignments.iter() {
-                for identifier in identifiers {
-                    let mut find_usage = FindUsage::new(identifier);
-                    ScopeVisitor::visit_expression(expression, &mut find_usage);
-                    if find_usage.has_found_usage() {
-                        found_identifiers.push(identifier.to_owned());
-                    }
-                }
-            }
-            found_identifiers
-        } else {
-            Vec::new()
-        };
-
+        let mut unused_function_writes = UnusedFunctionWrites::default();
         let usages = assignments
             .into_iter()
             .map(|(index, identifiers)| {
@@ -69,31 +67,29 @@ impl NodeProcessor for RemoveUnusedVariableProcessor {
                     .into_iter()
                     .map(|identifier| {
                         let mut find_usage = FindUsage::new(&identifier);
-
-                        block
-                            .iter_mut_statements()
-                            .skip(index + 1)
-                            .any(|next_statement| {
-                                ScopeVisitor::visit_statement(next_statement, &mut find_usage);
-                                find_usage.has_found_usage()
-                            })
-                            || block
-                                .mutate_last_statement()
-                                .into_iter()
-                                .any(|last_statement| {
-                                    ScopeVisitor::visit_last_statement(
-                                        last_statement,
-                                        &mut find_usage,
-                                    );
-                                    find_usage.has_found_usage()
-                                })
-                            || usages_in_extra.contains(&identifier)
+                        let used = find_usage.find_after(block, index, extra.as_deref_mut());
+                        if !used {
+                            unused_function_writes
+                                .0
+                                .extend(find_usage.into_function_writes());
+                        }
+                        used
                     })
                     .collect::<Vec<_>>();
-
                 (index, usages)
             })
             .collect::<Vec<_>>();
+
+        if !unused_function_writes.0.is_empty() {
+            // Function statements are boxed. Their addresses identify the exact writes
+            // until we remove them, before any declaration rewrite can clone a subtree.
+            DefaultVisitor::visit_block(block, &mut unused_function_writes);
+            if let Some(expression) = extra {
+                DefaultVisitor::visit_expression(expression, &mut unused_function_writes);
+            }
+            self.mutated = true;
+            return;
+        }
 
         let mut usages_iter = usages.into_iter().rev();
 
@@ -120,6 +116,13 @@ impl NodeProcessor for RemoveUnusedVariableProcessor {
                                 *statement = expressions_as_statement(values);
                                 true
                             }
+                        } else if assign.values_len() == 0 {
+                            for (index, used) in usages.iter().enumerate().rev() {
+                                if !used {
+                                    assign.remove_variable(index);
+                                }
+                            }
+                            true
                         } else if usages.iter().any(|used| !used) {
                             let mut assignments: Vec<_> = assign
                                 .iter_variables()

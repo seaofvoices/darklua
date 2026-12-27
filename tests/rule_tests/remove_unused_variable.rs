@@ -66,9 +66,20 @@ test_rule!(
     // remove_if_only_index_assigned("local a = {} a['foo'] = false") => "",
     // remove_if_only_nested_index_assigned("local a = {b = {}} a['b']['foo'] = false") => "",
     // remove_if_only_parenthese_field_assigned("local a = {} (a).foo = false") => "",
-    // remove_if_only_assigned_with_a_function(
-    //     "local a = true function a() end"
-    // ) => "",
+    remove_if_only_assigned_with_a_function("local a = true function a() end") => "",
+    remove_function_with_unused_helper(
+        "local f do local function helper(x) return x+1 end function f(a) return helper(a) end end print('hi')"
+    ) => "do end print('hi')",
+    remove_recursive_function_write("local f function f() return f() end") => "",
+    preserve_initializer_effect("local f = sideEffect() function f() end") => "sideEffect()",
+    keep_other_uninitialized_local("local f, live function f() end live = 4 print(live)")
+        => "local live live = 4 print(live)",
+    keep_shadowing_inner_local(
+        "local f function f() end do local f = 1 function f() return 9 end print(f()) end"
+    ) => "do local f = 1 function f() return 9 end print(f()) end",
+    keep_shadowing_parameter(
+        "local f function f() end function g(f) function f() end return f end"
+    ) => "function g(f) function f() end return f end",
     // remove_if_only_assigned_with_a_field_function(
     //     "local a = {} function a.foo() end"
     // ) => "",
@@ -86,6 +97,17 @@ test_rule!(
 
 test_rule_without_effects!(
     RemoveUnusedVariable::default(),
+    keep_write_in_separate_type_function_scope(
+        "local f function f() end type function T(f) function f() end return f end"
+    ),
+    keep_called_function_write("local f function f() end f()"),
+    keep_global_function_write("function f() end"),
+    keep_field_function_write("local t = getTable() function t.f() end"),
+    keep_method_function_write("local t = getTable() function t:f() end"),
+    keep_captured_function_write("local f function read() return f end function f() end"),
+    keep_local_read_before_function_write("local f print(f) function f() end"),
+    keep_local_with_ordinary_write("local f function f() end f = sideEffect()"),
+    keep_function_write_used_in_repeat_condition("repeat local f function f() end until f()"),
     keep_returning_local_function("local function foo() end return foo"),
     keep_used_local_function("local function foo() end foo()"),
     keep_not_initialized_variable("local foo return foo"),
