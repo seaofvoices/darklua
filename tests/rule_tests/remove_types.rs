@@ -62,6 +62,10 @@ test_rule!(
         => "obj.field:method()",
     remove_type_instantiation_in_field_call("obj.field<< string >>()")
         => "obj.field()",
+    remove_type_pack_instantiation_in_field_call("task.spawn<<(unknown, number)>>(error, \"message\", 0)")
+        => "task.spawn(error, \"message\", 0)",
+    remove_type_pack_instantiation_in_method("obj:method<<(number, boolean)>>()")
+        => "obj:method()",
 );
 
 #[test]

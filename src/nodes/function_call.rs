@@ -1,5 +1,5 @@
 use crate::nodes::{
-    Arguments, Expression, Identifier, Prefix, Token, Type, TypeInstantiationTokens,
+    Arguments, Expression, Identifier, Prefix, Token, Type, TypeInstantiationTokens, TypeParameter,
 };
 
 /// Tokens associated with a function call.
@@ -25,7 +25,7 @@ pub struct FunctionCall {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Method {
     name: Identifier,
-    types: Option<Vec<Type>>,
+    types: Option<Vec<TypeParameter>>,
 }
 
 impl Method {
@@ -115,6 +115,18 @@ impl FunctionCall {
         method: impl Into<Identifier>,
         types: Vec<Type>,
     ) {
+        self.set_method_type_parameters(
+            method,
+            types.into_iter().map(TypeParameter::Type).collect(),
+        );
+    }
+
+    /// Sets the method with explicit type and type pack arguments.
+    pub fn set_method_type_parameters(
+        &mut self,
+        method: impl Into<Identifier>,
+        types: Vec<TypeParameter>,
+    ) {
         self.method = Some(Method {
             name: method.into(),
             types: Some(types),
@@ -141,11 +153,27 @@ impl FunctionCall {
         self.method.as_ref().map(|method| &method.name)
     }
 
-    /// Returns an iterator over the type instantiations of the method.
+    /// Returns an iterator over the method's ordinary type arguments (excluding type packs).
     pub fn get_method_type_instantiation(&self) -> impl Iterator<Item = &Type> {
+        self.iter_method_type_parameters()
+            .filter_map(|parameter| match parameter {
+                TypeParameter::Type(r#type) => Some(r#type),
+                _ => None,
+            })
+    }
+
+    /// Returns all explicit method type arguments, including type packs, in source order.
+    pub fn iter_method_type_parameters(&self) -> impl Iterator<Item = &TypeParameter> {
         self.method
             .iter()
             .flat_map(|method| method.types.iter().flatten())
+    }
+
+    /// Returns a mutable iterator over all explicit method type arguments.
+    pub fn iter_mut_method_type_parameters(&mut self) -> impl Iterator<Item = &mut TypeParameter> {
+        self.method
+            .iter_mut()
+            .flat_map(|method| method.types.iter_mut().flatten())
     }
 
     /// Returns whether this call has a method with a type instantiation.

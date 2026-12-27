@@ -160,8 +160,8 @@ pub trait NodePostVisitor<T: NodeProcessor + NodePostProcessor> {
     ) {
         processor.process_type_instantiation(type_instantiation);
         Self::visit_prefix_expression(type_instantiation.mutate_prefix(), processor);
-        for r#type in type_instantiation.iter_mut_types() {
-            Self::visit_type(r#type, processor);
+        for parameter in type_instantiation.iter_mut_type_parameters() {
+            Self::visit_type_parameter(parameter, processor);
         }
         processor.process_after_type_instantiation(type_instantiation);
     }
@@ -492,6 +492,9 @@ pub trait NodePostVisitor<T: NodeProcessor + NodePostProcessor> {
         processor.process_function_call(call);
 
         Self::visit_prefix_expression(call.mutate_prefix(), processor);
+        for parameter in call.iter_mut_method_type_parameters() {
+            Self::visit_type_parameter(parameter, processor);
+        }
         Self::visit_arguments(call.mutate_arguments(), processor);
         processor.process_after_function_call(call);
     }
@@ -651,23 +654,21 @@ pub trait NodePostVisitor<T: NodeProcessor + NodePostProcessor> {
 
         if let Some(type_parameters) = type_name.mutate_type_parameters() {
             for type_parameter in type_parameters {
-                match type_parameter {
-                    TypeParameter::Type(next_type) => {
-                        Self::visit_type(next_type, processor);
-                    }
-                    TypeParameter::TypePack(type_pack) => {
-                        Self::visit_type_pack(type_pack, processor);
-                    }
-                    TypeParameter::VariadicTypePack(variadic_type_pack) => {
-                        Self::visit_variadic_type_pack(variadic_type_pack, processor);
-                    }
-                    TypeParameter::GenericTypePack(generic_type_pack) => {
-                        Self::visit_generic_type_pack(generic_type_pack, processor);
-                    }
-                }
+                Self::visit_type_parameter(type_parameter, processor);
             }
         }
         processor.process_after_type_name(type_name);
+    }
+
+    fn visit_type_parameter(parameter: &mut TypeParameter, processor: &mut T) {
+        match parameter {
+            TypeParameter::Type(r#type) => Self::visit_type(r#type, processor),
+            TypeParameter::TypePack(pack) => Self::visit_type_pack(pack, processor),
+            TypeParameter::VariadicTypePack(pack) => {
+                Self::visit_variadic_type_pack(pack, processor)
+            }
+            TypeParameter::GenericTypePack(pack) => Self::visit_generic_type_pack(pack, processor),
+        }
     }
 
     fn visit_type_field(type_field: &mut TypeField, processor: &mut T) {

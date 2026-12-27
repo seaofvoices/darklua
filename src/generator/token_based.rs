@@ -191,6 +191,19 @@ impl<'a> TokenBasedLuaGenerator<'a> {
                 self.write_symbol(":");
             }
             self.write_identifier(method);
+            if call.has_method_type_instantiation() {
+                let generated;
+                let instantiation_tokens = if let Some(tokens) = &tokens.type_instantiation_tokens {
+                    tokens
+                } else {
+                    generated = self.generate_function_call_tokens(call);
+                    generated.type_instantiation_tokens.as_ref().unwrap()
+                };
+                self.write_instantiation_parameters(
+                    call.iter_method_type_parameters(),
+                    instantiation_tokens,
+                );
+            }
         }
         self.write_arguments(call.get_arguments());
     }
@@ -226,20 +239,26 @@ impl<'a> TokenBasedLuaGenerator<'a> {
         tokens: &TypeInstantiationTokens,
     ) {
         self.write_prefix(type_instantiation.get_prefix());
+        self.write_instantiation_parameters(type_instantiation.iter_type_parameters(), tokens);
+    }
+
+    fn write_instantiation_parameters<'b>(
+        &mut self,
+        parameters: impl Iterator<Item = &'b TypeParameter>,
+        tokens: &TypeInstantiationTokens,
+    ) {
         self.write_token(&tokens.first_opening_list);
         self.write_token(&tokens.second_opening_list);
 
-        let last_index = type_instantiation.types_len().saturating_sub(1);
-
-        for (i, r#type) in type_instantiation.iter_types().enumerate() {
-            self.write_type(r#type);
-            if i < last_index {
-                if let Some(comma) = tokens.commas.get(i) {
+        for (i, parameter) in parameters.enumerate() {
+            if i != 0 {
+                if let Some(comma) = tokens.commas.get(i - 1) {
                     self.write_token(comma);
                 } else {
                     self.write_symbol(",");
                 }
             }
+            self.write_type_parameter(parameter);
         }
 
         self.write_token(&tokens.first_closing_list);
@@ -1667,7 +1686,7 @@ impl<'a> TokenBasedLuaGenerator<'a> {
                     first_closing_list: Token::from_content(">"),
                     second_closing_list: Token::from_content(">"),
                     commas: call
-                        .get_method_type_instantiation()
+                        .iter_method_type_parameters()
                         .map(|_| Token::from_content(","))
                         .collect(),
                 }
@@ -1752,7 +1771,7 @@ impl<'a> TokenBasedLuaGenerator<'a> {
             second_opening_list: Token::from_content("<"),
             first_closing_list: Token::from_content(">"),
             second_closing_list: Token::from_content(">"),
-            commas: intersect_with_token(comma_token(), type_instantiation.types_len()),
+            commas: intersect_with_token(comma_token(), type_instantiation.type_parameters_len()),
         }
     }
 

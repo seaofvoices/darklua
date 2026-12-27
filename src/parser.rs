@@ -99,6 +99,39 @@ mod test {
 
     use super::*;
 
+    #[test]
+    fn explicit_type_pack_instantiations_round_trip() {
+        use crate::generator::{
+            DenseLuaGenerator, LuaGenerator, ReadableLuaGenerator, TokenBasedLuaGenerator,
+        };
+
+        let parser = Parser::default();
+        for source in [
+            "task.spawn<<(unknown, number)>>(error, \"message\", 0)",
+            "f<<string, (number, boolean), T..., ...string>>()",
+            "obj:method<<(number, boolean)>>()",
+            "f<<()>>()",
+            "f<<(number)>>()",
+        ] {
+            let block = parser
+                .parse(source)
+                .unwrap_or_else(|err| panic!("{}: {}", source, err));
+
+            let mut dense = DenseLuaGenerator::new(100);
+            dense.write_block(&block);
+            let mut readable = ReadableLuaGenerator::new(100);
+            readable.write_block(&block);
+            for output in [dense.into_string(), readable.into_string()] {
+                assert_eq!(parser.parse(&output).unwrap(), block, "{}", output);
+            }
+
+            let with_tokens = parser.clone().preserve_tokens().parse(source).unwrap();
+            let mut token_based = TokenBasedLuaGenerator::new(source);
+            token_based.write_block(&with_tokens);
+            assert_eq!(token_based.into_string(), source);
+        }
+    }
+
     macro_rules! test_parse {
         ($($name:ident($input:literal) => $value:expr),* $(,)?) => {
             $(
