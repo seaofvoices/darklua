@@ -905,3 +905,62 @@ data:
         }
     }
 }
+
+mod roblox_require_mode {
+    use super::*;
+
+    const SOURCEMAP: &str = r#"{
+        "name": "Project",
+        "className": "ModuleScript",
+        "filePaths": ["src/init.lua", "default.project.json"],
+        "children": [
+            { "name": "main", "className": "ModuleScript", "filePaths": ["src/main.lua"] },
+            { "name": "Renamed", "className": "ModuleScript", "filePaths": ["src/value.lua"] }
+        ]
+    }"#;
+
+    fn bundle_main(resources: &Resources) -> String {
+        process(
+            resources,
+            Options::new("src/main.lua").with_output("out.lua"),
+        )
+        .unwrap()
+        .result()
+        .unwrap();
+
+        resources.get("out.lua").unwrap()
+    }
+
+    #[test]
+    fn bundle_sibling_module_without_sourcemap() {
+        let resources = memory_resources!(
+            "src/main.lua" => "local value = require(script.Parent.value)\nreturn value",
+            "src/value.lua" => "return 'hello'",
+            ".darklua.json" => "{ rules: [], generator: 'readable', bundle: { require_mode: 'roblox' } }",
+        );
+        let out = bundle_main(&resources);
+        assert!(
+            !out.contains("script.Parent"),
+            "require was not bundled:\n{}",
+            out
+        );
+        assert!(out.contains("'hello'"), "module content missing:\n{}", out);
+    }
+
+    #[test]
+    fn bundle_renamed_module_with_sourcemap() {
+        let resources = memory_resources!(
+            "src/main.lua" => "local value = require(script.Parent.Renamed)\nreturn value",
+            "src/value.lua" => "return 'hello'",
+            "sourcemap.json" => SOURCEMAP,
+            ".darklua.json" => "{ rules: [], generator: 'readable', bundle: { require_mode: { name: 'roblox', rojo_sourcemap: './sourcemap.json' } } }",
+        );
+        let out = bundle_main(&resources);
+        assert!(
+            !out.contains("script.Parent"),
+            "require was not bundled:\n{}",
+            out
+        );
+        assert!(out.contains("'hello'"), "module content missing:\n{}", out);
+    }
+}

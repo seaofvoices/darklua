@@ -6,6 +6,12 @@ use crate::{utils, DarkluaError};
 
 use super::InstancePath;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum InstanceStep {
+    Parent,
+    Child(String),
+}
+
 type NodeId = usize;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -120,6 +126,53 @@ impl RojoSourcemap {
         self.find_node(path).is_some()
     }
 
+    pub(crate) fn resolve_instance_path(
+        &self,
+        from_file: impl AsRef<Path>,
+        steps: &[InstanceStep],
+    ) -> Option<PathBuf> {
+        let from_file = utils::normalize_path(from_file.as_ref());
+        let Some(mut node) = self.find_node(&from_file) else {
+            log::trace!(
+                "unable to find source path `{}` in sourcemap",
+                from_file.display()
+            );
+            return None;
+        };
+
+        for step in steps {
+            match step {
+                InstanceStep::Parent => {
+                    if node.is_root() {
+                        return None;
+                    }
+                    node = self.root_node.get_descendant(node.parent_id())?;
+                }
+                InstanceStep::Child(child_name) => {
+                    node = node
+                        .children
+                        .iter()
+                        .find(|child| child.name == *child_name)?;
+                }
+            }
+        }
+
+        node.file_paths
+            .iter()
+            .find(|path| {
+                matches!(
+                    path.extension().and_then(std::ffi::OsStr::to_str),
+                    Some("lua" | "luau")
+                )
+            })
+            .or_else(|| {
+                node.file_paths
+                    .iter()
+                    .find(|path| !is_rojo_metadata_file(path))
+            })
+            .cloned()
+    }
+
     pub(crate) fn get_instance_path(
         &self,
         from_file: impl AsRef<Path>,
@@ -224,6 +277,17 @@ impl RojoSourcemap {
             .iter()
             .find(|node| node.file_paths.iter().any(|file_path| file_path == path))
     }
+}
+
+fn is_rojo_metadata_file(path: &Path) -> bool {
+    path.file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .map(|name| {
+            name.ends_with(".project.json")
+                || name.ends_with(".meta.json")
+                || name.ends_with(".model.json")
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -394,6 +458,92 @@ mod test {
                     .unwrap(),
                 script_path(&["parent"])
             );
+        }
+    }
+
+    mod resolve_instance_paths {
+        use super::*;
+
+        const SOURCEMAP: &str = r#"{
+            "name": "Project",
+            "className": "ModuleScript",
+            "filePaths": ["src/init.lua", "default.project.json"],
+            "children": [
+                {
+                    "name": "main",
+                    "className": "ModuleScript",
+                    "filePaths": ["src/main.lua"]
+                },
+                {
+                    "name": "Lib",
+                    "className": "ModuleScript",
+                    "filePaths": ["src/Lib/init.meta.json", "src/Lib/init.luau"],
+                    "children": [
+                        {
+                            "name": "format",
+                            "className": "ModuleScript",
+                            "filePaths": ["src/Lib/format.lua"]
+                        }
+                    ]
+                },
+                {
+                    "name": "Assets",
+                    "className": "Folder",
+                    "filePaths": ["src/Assets/init.meta.json"]
+                }
+            ]
+        }"#;
+
+        fn resolve(from: &str, steps: &[InstanceStep]) -> Option<PathBuf> {
+            new_sourcemap(SOURCEMAP).resolve_instance_path(from, steps)
+        }
+
+        fn child(name: &str) -> InstanceStep {
+            InstanceStep::Child(name.to_owned())
+        }
+
+        #[test]
+        fn sibling_module() {
+            assert_eq!(
+                resolve("src/main.lua", &[InstanceStep::Parent, child("Lib")]),
+                Some(PathBuf::from("src/Lib/init.luau"))
+            );
+        }
+
+        #[test]
+        fn nested_module_from_init() {
+            assert_eq!(
+                resolve("src/init.lua", &[child("Lib"), child("format")]),
+                Some(PathBuf::from("src/Lib/format.lua"))
+            );
+        }
+
+        #[test]
+        fn parent_module() {
+            assert_eq!(
+                resolve("src/Lib/format.lua", &[InstanceStep::Parent]),
+                Some(PathBuf::from("src/Lib/init.luau"))
+            );
+        }
+
+        #[test]
+        fn parent_of_root_is_none() {
+            assert_eq!(resolve("src/init.lua", &[InstanceStep::Parent]), None);
+        }
+
+        #[test]
+        fn unknown_child_is_none() {
+            assert_eq!(resolve("src/init.lua", &[child("missing")]), None);
+        }
+
+        #[test]
+        fn instance_with_only_metadata_is_none() {
+            assert_eq!(resolve("src/init.lua", &[child("Assets")]), None);
+        }
+
+        #[test]
+        fn unknown_source_is_none() {
+            assert_eq!(resolve("src/other.lua", &[child("Lib")]), None);
         }
     }
 }
