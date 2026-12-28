@@ -263,6 +263,14 @@ pub fn parse_roblox(call: &FunctionCall, starting_path: &Path) -> DarkluaResult<
     let mut current_path = starting_path.to_path_buf();
     let mut parented = false;
 
+    if matches!(
+        starting_path.file_stem().and_then(std::ffi::OsStr::to_str),
+        Some("init")
+    ) {
+        current_path.pop();
+        parented = true;
+    }
+
     match args.iter_values().next() {
         Some(Expression::Field(field)) => {
             parse_roblox_field(field, &mut path_builder, &mut current_path, &mut parented)?
