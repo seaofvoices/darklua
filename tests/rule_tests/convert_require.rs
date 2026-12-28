@@ -1240,3 +1240,136 @@ mod luau_to_roblox_with_sourcemap {
         );
     }
 }
+
+mod roblox_to_path {
+    use super::*;
+
+    const SOURCEMAP: &str = r#"{
+        "name": "Project",
+        "className": "ModuleScript",
+        "filePaths": ["src/init.lua", "default.project.json"],
+        "children": [
+            { "name": "main", "className": "ModuleScript", "filePaths": ["src/main.lua"] },
+            {
+                "name": "Renamed",
+                "className": "ModuleScript",
+                "filePaths": ["src/lib/init.lua"],
+                "children": [
+                    { "name": "format", "className": "ModuleScript", "filePaths": ["src/lib/format.lua"] }
+                ]
+            }
+        ]
+    }"#;
+
+    const CONFIG_WITH_SOURCEMAP: &str = r#"{
+        generator: 'retain_lines',
+        rules: [
+            {
+                rule: 'convert_require',
+                current: { name: 'roblox', rojo_sourcemap: './sourcemap.json' },
+                target: 'path',
+            }
+        ]
+    }"#;
+
+    const CONFIG_WITHOUT_SOURCEMAP: &str = r#"{
+        generator: 'retain_lines',
+        rules: [{ rule: 'convert_require', current: 'roblox', target: 'path' }]
+    }"#;
+
+    fn resources_with_sourcemap(file_name: &str, content: &str) -> Resources {
+        let resources = memory_resources!(
+            "src/init.lua" => "return nil",
+            "src/main.lua" => "return nil",
+            "src/lib/init.lua" => "return nil",
+            "src/lib/format.lua" => "return nil",
+            "sourcemap.json" => SOURCEMAP,
+            ".darklua.json" => CONFIG_WITH_SOURCEMAP,
+        );
+        resources.write(file_name, content).unwrap();
+        resources
+    }
+
+    #[test]
+    fn convert_renamed_child_from_init_module_with_sourcemap() {
+        expect_file_process(
+            &resources_with_sourcemap("src/init.lua", "local lib = require(script.Renamed)"),
+            "src/init.lua",
+            "local lib = require('./lib')",
+        );
+    }
+
+    #[test]
+    fn convert_renamed_sibling_from_module_with_sourcemap() {
+        expect_file_process(
+            &resources_with_sourcemap("src/main.lua", "local lib = require(script.Parent.Renamed)"),
+            "src/main.lua",
+            "local lib = require('./lib')",
+        );
+    }
+
+    #[test]
+    fn convert_nested_module_with_find_first_child_with_sourcemap() {
+        expect_file_process(
+            &resources_with_sourcemap(
+                "src/main.lua",
+                "local format = require(script.Parent:FindFirstChild('Renamed'):WaitForChild('format'))",
+            ),
+            "src/main.lua",
+            "local format = require('./lib/format')",
+        );
+    }
+
+    #[test]
+    fn convert_parent_module_from_nested_module_with_sourcemap() {
+        expect_file_process(
+            &resources_with_sourcemap(
+                "src/lib/format.lua",
+                "local main = require(script.Parent.Parent.main)",
+            ),
+            "src/lib/format.lua",
+            "local main = require('../main')",
+        );
+    }
+
+    #[test]
+    fn convert_sibling_from_module_without_sourcemap() {
+        let resources = memory_resources!(
+            "src/main.lua" => "local value = require(script.Parent.value)",
+            "src/value.lua" => "return nil",
+            ".darklua.json" => CONFIG_WITHOUT_SOURCEMAP,
+        );
+        expect_file_process(
+            &resources,
+            "src/main.lua",
+            "local value = require('./value')",
+        );
+    }
+
+    #[test]
+    fn convert_child_from_init_module_without_sourcemap() {
+        let resources = memory_resources!(
+            "src/init.lua" => "local value = require(script.value)",
+            "src/value.lua" => "return nil",
+            ".darklua.json" => CONFIG_WITHOUT_SOURCEMAP,
+        );
+        expect_file_process(
+            &resources,
+            "src/init.lua",
+            "local value = require('./value')",
+        );
+    }
+
+    #[test]
+    fn keep_require_with_variable_index() {
+        let resources = memory_resources!(
+            "src/main.lua" => "local value = require(script.Parent[name])",
+            ".darklua.json" => CONFIG_WITHOUT_SOURCEMAP,
+        );
+        expect_file_process(
+            &resources,
+            "src/main.lua",
+            "local value = require(script.Parent[name])",
+        );
+    }
+}

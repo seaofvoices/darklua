@@ -209,7 +209,10 @@ impl RequireModeLike for RequireMode {
                 for mode in singular_require_modes {
                     match mode.find_require(call, context) {
                         Ok(Some(x)) => return Ok(Some(x)),
-                        x => println!("nooo: {x:?}"),
+                        Ok(None) => {}
+                        Err(err) => {
+                            log::trace!("require mode {:?} unable to find require: {}", mode, err)
+                        }
                     }
                 }
 
