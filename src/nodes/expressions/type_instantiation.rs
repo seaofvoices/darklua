@@ -1,4 +1,4 @@
-use crate::nodes::{Prefix, Token, Type};
+use crate::nodes::{Prefix, Token, Type, TypeParameter};
 
 /// Contains token information for a type instantiation expression.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,13 +30,18 @@ impl TypeInstantiationTokens {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypeInstantiationExpression {
     prefix: Prefix,
-    types: Vec<Type>,
+    types: Vec<TypeParameter>,
     tokens: Option<TypeInstantiationTokens>,
 }
 
 impl TypeInstantiationExpression {
     /// Creates a new type instantiation expression with the given prefix and type arguments.
     pub fn new(prefix: impl Into<Prefix>, types: Vec<Type>) -> Self {
+        Self::with_type_parameters(prefix, types.into_iter().map(TypeParameter::Type).collect())
+    }
+
+    /// Creates a type instantiation with type and type pack arguments.
+    pub fn with_type_parameters(prefix: impl Into<Prefix>, types: Vec<TypeParameter>) -> Self {
         Self {
             prefix: prefix.into(),
             types,
@@ -65,13 +70,26 @@ impl TypeInstantiationExpression {
         &self.prefix
     }
 
-    /// Returns an iterator over the type arguments of this type instantiation expression.
+    /// Returns an iterator over the ordinary type arguments (excluding type packs).
     pub fn iter_types(&self) -> impl Iterator<Item = &Type> {
+        self.types.iter().filter_map(|parameter| match parameter {
+            TypeParameter::Type(r#type) => Some(r#type),
+            _ => None,
+        })
+    }
+
+    /// Returns the number of ordinary type arguments (excluding type packs).
+    pub fn types_len(&self) -> usize {
+        self.iter_types().count()
+    }
+
+    /// Returns all type arguments, including type packs, in source order.
+    pub fn iter_type_parameters(&self) -> impl Iterator<Item = &TypeParameter> {
         self.types.iter()
     }
 
-    /// Returns the number of type arguments in this type instantiation expression.
-    pub fn types_len(&self) -> usize {
+    /// Returns the total number of type arguments, including type packs.
+    pub fn type_parameters_len(&self) -> usize {
         self.types.len()
     }
 
@@ -80,8 +98,18 @@ impl TypeInstantiationExpression {
         &mut self.prefix
     }
 
-    /// Returns an iterator over the mutable type arguments of this type instantiation expression.
+    /// Returns a mutable iterator over the ordinary type arguments (excluding type packs).
     pub fn iter_mut_types(&mut self) -> impl Iterator<Item = &mut Type> {
+        self.types
+            .iter_mut()
+            .filter_map(|parameter| match parameter {
+                TypeParameter::Type(r#type) => Some(r#type),
+                _ => None,
+            })
+    }
+
+    /// Returns a mutable iterator over all type arguments, including type packs.
+    pub fn iter_mut_type_parameters(&mut self) -> impl Iterator<Item = &mut TypeParameter> {
         self.types.iter_mut()
     }
 

@@ -1896,9 +1896,9 @@ impl<'a> AstConverter<'a> {
                         let method_name = self.convert_token_to_identifier(method_call.name())?;
 
                         if let Some(type_instantiation) = method_call.type_instantiation() {
-                            call.set_type_instantiation_method(
+                            call.set_method_type_parameters(
                                 method_name,
-                                self.pop_types(type_instantiation.types().len())?,
+                                self.pop_instantiation_parameters(type_instantiation.types())?,
                             );
                         } else {
                             call.set_method(method_name);
@@ -1956,9 +1956,9 @@ impl<'a> AstConverter<'a> {
                     }
                 },
                 ast::Suffix::TypeInstantiation(type_instantiation) => {
-                    let mut type_expression = TypeInstantiationExpression::new(
+                    let mut type_expression = TypeInstantiationExpression::with_type_parameters(
                         prefix,
-                        self.pop_types(type_instantiation.types().len())?,
+                        self.pop_instantiation_parameters(type_instantiation.types())?,
                     );
                     if self.hold_token_data {
                         type_expression.set_tokens(
@@ -2436,6 +2436,50 @@ impl<'a> AstConverter<'a> {
         self.push_work(type_info);
     }
 
+    fn push_instantiation_parameter(&mut self, parameter: &'a ast::luau::TypeInfo) {
+        match parameter {
+            ast::luau::TypeInfo::Tuple { types, parentheses }
+                if types.len() != 1
+                    || types.iter().any(|item| {
+                        matches!(item, ast::luau::TypeInfo::GenericPack { .. })
+                            || is_variadic_type(item).is_some()
+                    }) =>
+            {
+                self.push_type_pack_work(types, parentheses);
+            }
+            _ => self.push_maybe_variadic_type(parameter),
+        }
+    }
+
+    fn pop_instantiation_parameters(
+        &mut self,
+        parameters: &ast::punctuated::Punctuated<ast::luau::TypeInfo>,
+    ) -> Result<Vec<TypeParameter>, ConvertError> {
+        use ast::luau::TypeInfo;
+
+        parameters
+            .iter()
+            .map(|parameter| match parameter {
+                TypeInfo::Tuple { types, .. }
+                    if types.len() != 1
+                        || types.iter().any(|item| {
+                            matches!(item, TypeInfo::GenericPack { .. })
+                                || is_variadic_type(item).is_some()
+                        }) =>
+                {
+                    self.pop_type_pack().map(TypeParameter::from)
+                }
+                TypeInfo::GenericPack { .. } => {
+                    self.pop_generic_type_pack().map(TypeParameter::from)
+                }
+                parameter if is_variadic_type(parameter).is_some() => {
+                    self.pop_variadic_type_pack().map(TypeParameter::from)
+                }
+                _ => self.pop_type().map(TypeParameter::Type),
+            })
+            .collect()
+    }
+
     fn push_generic_type_work(
         &mut self,
         base: &'a tokenizer::TokenReference,
@@ -2483,7 +2527,7 @@ impl<'a> AstConverter<'a> {
                         self.push_work(method_call.args());
                         if let Some(type_instantiation) = method_call.type_instantiation() {
                             for type_info in type_instantiation.types() {
-                                self.push_work(type_info);
+                                self.push_instantiation_parameter(type_info);
                             }
                         }
                     }
@@ -2509,7 +2553,7 @@ impl<'a> AstConverter<'a> {
                 },
                 ast::Suffix::TypeInstantiation(type_instantiation) => {
                     for type_info in type_instantiation.types() {
-                        self.push_work(type_info);
+                        self.push_instantiation_parameter(type_info);
                     }
                 }
                 _ => {

@@ -476,6 +476,26 @@ impl ReadableLuaGenerator {
         }
         self.push_char('>');
     }
+
+    fn write_instantiation_parameters<'a>(
+        &mut self,
+        parameters: impl Iterator<Item = &'a nodes::TypeParameter>,
+    ) {
+        self.push_can_add_new_line(false);
+
+        self.push_str("<<");
+
+        for (index, parameter) in parameters.enumerate() {
+            if index != 0 {
+                self.push_char(',');
+            }
+            self.write_type_parameter(parameter);
+        }
+
+        self.push_str(">>");
+
+        self.pop_can_add_new_line();
+    }
 }
 
 impl Default for ReadableLuaGenerator {
@@ -1082,6 +1102,9 @@ impl LuaGenerator for ReadableLuaGenerator {
         if let Some(method) = &call.get_method() {
             self.push_char(':');
             self.push_str(method.get_name());
+            if call.has_method_type_instantiation() {
+                self.write_instantiation_parameters(call.iter_method_type_parameters());
+            }
         }
 
         self.write_arguments(call.get_arguments());
@@ -1353,21 +1376,7 @@ impl LuaGenerator for ReadableLuaGenerator {
         type_instantiation: &nodes::TypeInstantiationExpression,
     ) {
         self.write_prefix(type_instantiation.get_prefix());
-        self.push_can_add_new_line(false);
-
-        self.push_str("<<");
-
-        let last_index = type_instantiation.types_len().saturating_sub(1);
-        for (index, r#type) in type_instantiation.iter_types().enumerate() {
-            self.write_type(r#type);
-            if index != last_index {
-                self.push_char(',');
-            }
-        }
-
-        self.push_str(">>");
-
-        self.pop_can_add_new_line();
+        self.write_instantiation_parameters(type_instantiation.iter_type_parameters());
     }
 
     fn write_type_name(&mut self, type_name: &nodes::TypeName) {
