@@ -1,0 +1,14 @@
+---
+source: tests/rule_tests/remove_continue.rs
+expression: lua_code
+---
+
+    local i = 0
+    repeat
+        i += 1
+        local done = i >= 3
+local __DARKLUA_CONTINUE_1=false repeat        if i == 1 then
+__DARKLUA_CONTINUE_1=true            break
+        end
+        print(i)
+__DARKLUA_CONTINUE_1=true until true if not __DARKLUA_CONTINUE_1 then break end    until done

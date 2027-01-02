@@ -1,5 +1,6 @@
 # Changelog
 
+* fix `remove_continue` rule breaking `repeat` loops whose `until` condition uses a local variable declared in the loop body
 * use the closest `.luaurc` configuration to each file when bundling code ([#339](https://github.com/seaofvoices/darklua/pull/339))
 
 ## 0.19.0

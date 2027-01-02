@@ -2,11 +2,15 @@ use std::fmt::Debug;
 use std::mem;
 
 use crate::nodes::{
-    AssignStatement, Block, GenericForStatement, Identifier, IfStatement, LastStatement,
-    NumericForStatement, RepeatStatement, UnaryExpression, UnaryOperator, VariableAssignment,
-    WhileStatement,
+    AssignStatement, Block, Expression, GenericForStatement, Identifier, IfStatement,
+    LastStatement, NumericForStatement, RepeatStatement, Statement, UnaryExpression, UnaryOperator,
+    VariableAssignment, WhileStatement,
 };
-use crate::process::{DefaultPostVisitor, NodePostProcessor, NodePostVisitor, NodeProcessor};
+use crate::process::processors::FindVariables;
+use crate::process::{
+    DefaultPostVisitor, DefaultVisitor, NodePostProcessor, NodePostVisitor, NodeProcessor,
+    NodeVisitor,
+};
 use crate::rules::{
     Context, RuleConfiguration, RuleConfigurationError, RuleMetadata, RuleProperties,
 };
@@ -48,12 +52,23 @@ impl Processor {
         self.loop_stack.push(None);
     }
 
-    fn wrap_loop_block_if_needed(&mut self, block: &mut Block) {
+    fn wrap_loop_block_if_needed(&mut self, block: &mut Block, kept_statements: usize) {
         if let Some(loop_data) = self.loop_stack.pop().flatten() {
             if !loop_data.has_continue_statement {
                 return;
             }
             let mut current_loop_block = mem::take(block);
+
+            let mut new_block = Block::default();
+
+            if kept_statements > 0 {
+                new_block = current_loop_block.clone();
+                new_block.take_last_statement();
+                new_block.truncate(kept_statements);
+                for _ in 0..kept_statements {
+                    current_loop_block.remove_statement(0);
+                }
+            }
 
             if current_loop_block.get_last_statement().is_none() {
                 current_loop_block.push_statement(AssignStatement::from_variable(
@@ -62,15 +77,14 @@ impl Processor {
                 ));
             }
 
-            let new_block = Block::default()
-                .with_statement(
-                    VariableAssignment::from_variable(loop_data.get_identifier()).with_value(false),
-                )
-                .with_statement(RepeatStatement::new(current_loop_block, true))
-                .with_statement(IfStatement::create(
-                    UnaryExpression::new(UnaryOperator::Not, loop_data.get_identifier()),
-                    LastStatement::Break(None),
-                ));
+            new_block.push_statement(
+                VariableAssignment::from_variable(loop_data.get_identifier()).with_value(false),
+            );
+            new_block.push_statement(RepeatStatement::new(current_loop_block, true));
+            new_block.push_statement(IfStatement::create(
+                UnaryExpression::new(UnaryOperator::Not, loop_data.get_identifier()),
+                LastStatement::Break(None),
+            ));
 
             *block = new_block;
         }
@@ -139,19 +153,29 @@ impl NodeProcessor for Processor {
 
 impl NodePostProcessor for Processor {
     fn process_after_generic_for_statement(&mut self, statement: &mut GenericForStatement) {
-        self.wrap_loop_block_if_needed(statement.mutate_block());
+        self.wrap_loop_block_if_needed(statement.mutate_block(), 0);
     }
 
     fn process_after_numeric_for_statement(&mut self, statement: &mut NumericForStatement) {
-        self.wrap_loop_block_if_needed(statement.mutate_block());
+        self.wrap_loop_block_if_needed(statement.mutate_block(), 0);
     }
 
     fn process_after_repeat_statement(&mut self, statement: &mut RepeatStatement) {
-        self.wrap_loop_block_if_needed(statement.mutate_block());
+        // the `until` condition can only see the locals declared directly in the loop body
+        let mut condition = statement.get_condition().clone();
+        let kept_statements = statement
+            .get_block()
+            .iter_statements()
+            .enumerate()
+            .filter(|(_, statement)| declares_variable_used_in(statement, &mut condition))
+            .last()
+            .map_or(0, |(index, _)| index + 1);
+
+        self.wrap_loop_block_if_needed(statement.mutate_block(), kept_statements);
     }
 
     fn process_after_while_statement(&mut self, statement: &mut WhileStatement) {
-        self.wrap_loop_block_if_needed(statement.mutate_block());
+        self.wrap_loop_block_if_needed(statement.mutate_block(), 0);
     }
 
     fn process_after_function_statement(&mut self, _: &mut crate::nodes::FunctionStatement) {
@@ -161,6 +185,21 @@ impl NodePostProcessor for Processor {
     fn process_after_function_expression(&mut self, _: &mut crate::nodes::FunctionExpression) {
         self.loop_stack.pop();
     }
+}
+
+fn declares_variable_used_in(statement: &Statement, expression: &mut Expression) -> bool {
+    let mut find_variables: FindVariables = match statement {
+        Statement::LocalAssign(assign) => assign
+            .iter_variables()
+            .map(|variable| variable.get_name().as_str())
+            .collect(),
+        Statement::LocalFunction(function) => std::iter::once(function.get_name()).collect(),
+        _ => return false,
+    };
+
+    DefaultVisitor::visit_expression(expression, &mut find_variables);
+
+    find_variables.has_found_usage()
 }
 
 pub const REMOVE_CONTINUE_RULE_NAME: &str = "remove_continue";
