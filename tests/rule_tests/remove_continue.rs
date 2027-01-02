@@ -139,6 +139,33 @@ test_rule_snapshot!(
     end
     "#
     ),
+    repeat_until_uses_local_from_body(
+        r#"
+    local i = 0
+    repeat
+        i += 1
+        local done = i >= 3
+        if i == 1 then
+            continue
+        end
+        print(i)
+    until done
+    "#
+    ),
+    repeat_until_uses_local_function_from_body(
+        r#"
+    repeat
+        local function done()
+            return finished
+        end
+        local value = get()
+        if value then
+            continue
+        end
+        print(value)
+    until done()
+    "#
+    ),
     for_loop_continue_in_function_statement(
         r#"
     for i = 1, 10 do
