@@ -1,0 +1,15 @@
+---
+source: tests/rule_tests/remove_continue.rs
+expression: lua_code
+---
+
+    repeat
+        local function done()
+            return finished
+        end
+local __DARKLUA_CONTINUE_1=false repeat        local value = get()
+        if value then
+__DARKLUA_CONTINUE_1=true            break
+        end
+        print(value)
+__DARKLUA_CONTINUE_1=true until true if not __DARKLUA_CONTINUE_1 then break end    until done()
